@@ -86,17 +86,29 @@ For each synchronized pair:
 
 1. On the first pair (X4 only, optional) refine the factory lens pose from
    the frame pair's luma (`refine_x4`).
-2. Estimate the per-frame seam field (`SeamMatcher`) from luma profiles:
-   384 ring points for X4, four 96-row tiles for MAX.
+2. Estimate alignment from luma profiles and sample chroma at the resulting cut
+   using 384 ring points for X4 or four independent 96-row tiles for MAX.
 3. Look up gyro/GPMF gravity for the frame and build the horizon rotation.
 4. Project each equirectangular output pixel to lens coordinates, blend the
    seam overlap, apply seam exposure correction, convert full-range camera
    YUV to limited-range BT.709, and write NV12.
 
 The matcher samples 33 values per profile including both endpoints.
-Interpolation returns the endpoint directly at either limit. X4 also
-estimates a floating-point log gain grid with exact unity for matching
-inputs. Both renderers currently use only the additive luma bias.
+Interpolation returns the endpoint directly at either limit. The CPU
+matcher estimates an additive luma bias and separate U and V offsets.
+Three samples around each aligned cut contribute less as the corrected
+luma mismatch grows from 8 to 24 code values. Each chroma difference is
+limited to 12 code values, smoothed over seven rows and updated with a
+25% weight per frame. Both renderers apply opposing half corrections,
+weighted by the blend and tapered to zero outside the seam region, before
+range conversion. There is no multiplicative gain stage.
+
+The matcher starts with empty history. Seek and decoder fallback reset it.
+Before matching, the plugin samples a central 20 by 12 grid on each track.
+A cut requires both a large histogram change and a large change in
+mean-subtracted luma on **both** tracks. A pause preserves the field.
+This conservative detector can miss edits between similar scenes.
+See [ADR 0005](adr/0005-seam-correction.md).
 
 For MAX, the matcher measures the remaining luma difference at the cut
 and its two neighbours after alignment and bias correction. It smooths
@@ -111,33 +123,37 @@ UV target) and reads the result back through staging textures into the VLC
 `block_t`. Texture dimensions are passed separately from visible dimensions
 because D3D11VA allocates MAX textures at 4096x1408 while the visible frame is
 4096x1344. The CPU path uses `std::thread` row partitioning and is used when
-GPU/hardware decoding is unavailable or disabled.
+GPU/hardware decoding is unavailable or disabled. Each CPU worker selects
+a specialized sampler for NV12 pairs or the general sampler for other
+layouts. MAX pixels beyond the 128-pixel correction radius use the
+corresponding single copy directly.
 
 VLC 3.x demuxers can only emit CPU `block_t` frames, so the GPU path still
-performs a GPU-to-CPU readback. The seam matcher also needs CPU luma, so
-hardware frames are downloaded for seam analysis when seam correction is
-enabled.
+performs a GPU-to-CPU readback. Seam analysis samples Y and UV from the
+same pair of hardware frame downloads. Chroma correction requires no additional transfer.
 
 ## Measured behavior
 
 On the development machine (Ryzen 9 7900X3D, RTX 4080, VLC 3.0.24) with
 3840x1920 output:
 
-- Insta360 X4 GPU path: ~2.3 ms/frame GPU stitch, ~2.4 ms/frame seam,
-  ~10 ms/frame analysis download; 5 s headless playback produced 151 frames
-  in ~6 s wall time with no PCR errors.
-- GoPro MAX GPU path: ~2.2 ms/frame GPU stitch, ~0.9 ms/frame seam,
-  ~4 ms/frame analysis download.
-- CPU fallback: ~50-60 ms/frame at 3840x1920 (roughly 17 fps) with 16-24
-  threads; default is GPU when available.
-- GPU and CPU outputs agree at ~60 dB PSNR on both sample formats.
+- Ten seconds of headless GPU playback produced 301 X4 frames and 300 MAX
+  frames. Neither run reported PCR errors or decoder fallback.
+- X4 averaged 3.0 ms for GPU stitching, 2.6 ms for seam analysis and
+  10.2 ms for the analysis download per frame.
+- MAX averaged 3.4 ms for GPU stitching, 1.3 ms for seam analysis and
+  5.1 ms for the analysis download per frame.
+- With hardware decode and 16 CPU stitch threads, stitching took about
+  70 ms per X4 frame and 52 ms per MAX frame. CPU fallback remains
+  slower than real time.
+- GPU and CPU outputs agreed at 60 to 64 dB whole-frame PSNR.
 
 ## Limitations and future work
 
 - No zero-copy GPU-to-VLC-vout transport; VLC 3.x lacks the filter/vout
   hooks needed without writing a custom `vout_display` module.
-- Seam matching could be moved to GPU or run on a reduced luma set to remove
-  the per-frame hardware download.
+- GPU seam matching or sparse luma and chroma sampling could reduce the
+  per-frame download.
 - Older split Insta360 files, other camera models and DJI Osmo `.osv` are
   not integrated.
 - Windows x64, Linux and macOS are supported with VLC 3.x. D3D11VA hardware

@@ -27,7 +27,7 @@ function Invoke-VlcCase {
         [string[]]$ExtraArgs = @(),
         [string[]]$Expected = @(),
         [string]$AudioFile,
-        [switch]$AllowCpuFallback
+        [switch]$RequireGpu
     )
     $log = Join-Path $work "$Name.log"
     Remove-Item $log -ErrorAction SilentlyContinue
@@ -63,8 +63,9 @@ function Invoke-VlcCase {
             $problems += "audio output missing or too small"
         }
     }
-    if (-not $AllowCpuFallback -and $text -match 'GPU stitching unavailable|GPU stitching failed') {
-        # Informational only; GPU availability is machine dependent.
+    if ($RequireGpu -and ($text -notmatch 'opened .*GPU stitch,' -or
+                         $text -match 'GPU stitching unavailable|GPU stitching failed|falling back to software')) {
+        $problems += 'GPU stitching was unavailable or fell back during playback'
     }
     if ($problems.Count -gt 0) {
         Write-Host "FAIL ${Name}: $($problems -join '; ')" -ForegroundColor Red
@@ -78,8 +79,8 @@ function Invoke-VlcCase {
 $commonHeadless = @('--aout=dummy', '--vout=dummy', '--play-and-exit')
 
 if (Test-Path $Insv) {
-    Invoke-VlcCase -Name 'insv-gpu' -Path $Insv -ExtraArgs ($commonHeadless + @('--stop-time=2')) `
-        -Expected @('opened .*Insta360 X4 INSV.*fov=110\b', 'GPU stitch', 'closed after [5-9][0-9] frames')
+    Invoke-VlcCase -Name 'insv-gpu' -RequireGpu -Path $Insv -ExtraArgs ($commonHeadless + @('--stop-time=2')) `
+        -Expected @('opened .*Insta360 X4 INSV.*fov=110\b', 'closed after 6[01] frames')
     Invoke-VlcCase -Name 'insv-cpu' -Path $Insv -ExtraArgs ($commonHeadless + @('--stop-time=1', '--no-insv360-gpu', '--insv360-threads=16')) `
         -Expected @('opened .*Insta360 X4 INSV', 'CPU stitch', 'closed after [23][0-9] frames')
     Invoke-VlcCase -Name 'insv-seek' -Path $Insv -ExtraArgs ($commonHeadless + @('--start-time=10', '--stop-time=11')) `
@@ -91,8 +92,11 @@ if (Test-Path $Insv) {
 }
 
 if (Test-Path $Max) {
-    Invoke-VlcCase -Name 'max-gpu' -Path $Max -ExtraArgs ($commonHeadless + @('--stop-time=2')) `
-        -Expected @('opened .*GoPro MAX \.360.*fov=110\b', 'GPU stitch', 'closed after [5-9][0-9] frames')
+    Invoke-VlcCase -Name 'max-gpu' -RequireGpu -Path $Max -ExtraArgs ($commonHeadless + @('--stop-time=2')) `
+        -Expected @('opened .*GoPro MAX \.360.*fov=110\b', 'closed after 6[01] frames')
+    Invoke-VlcCase -Name 'max-software' -Path $Max `
+        -ExtraArgs ($commonHeadless + @('--stop-time=1', '--no-insv360-hw', '--insv360-threads=16')) `
+        -Expected @('opened .*GoPro MAX \.360.*software, CPU stitch', 'closed after [23][0-9] frames')
     Invoke-VlcCase -Name 'max-tail' -Path $Max -ExtraArgs ($commonHeadless + @('--start-time=73', '--stop-time=75')) `
         -Expected @('seek to 73\.000s', 'discarding unmatched tail frames', 'closed after [45][0-9] frames')
 }

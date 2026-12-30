@@ -104,7 +104,7 @@ Booleans use `--no-insv360-*` to disable.
 | `--insv360-width` | `3840` | Output panorama width (height is half). |
 | `--insv360-fov` | `110` | Initial horizontal field of view in whole degrees, clamped to 20–150. Use `--insv360-fov=80` for VLC's usual starting view. |
 | `--insv360-level` | on | Level horizon from gyro/GPMF gravity. |
-| `--insv360-seam` | on | Per-frame lens seam correction. |
+| `--insv360-seam` | on | Align the overlap and smooth brightness and color differences across the seam. |
 | `--insv360-hw` | on | D3D11VA hardware HEVC decode (Windows; ignored elsewhere). |
 | `--insv360-gpu` | on | D3D11 shader stitching (Windows; ignored elsewhere). |
 | `--insv360-refine` | on | Refine X4 calibration on first frame. |
@@ -127,7 +127,9 @@ rejected so VLC can fall back to its MP4 demuxer.
   HEVC decoding and CPU stitching.
 - GPU stitching still reads back NV12 to CPU for VLC's raw video ES; VLC 3.x
   has no GPU filter API for demuxers.
-- Seam analysis downloads hardware frames for CPU luma matching on Windows.
+- On Windows, seam analysis downloads both hardware frames for CPU luma and
+  chroma sampling. MAX widens the blend locally when the views disagree.
+  Nearby objects can still appear doubled or blurred at the join.
 - GoPro ambisonic PCM is ignored; stereo AAC is passed through.
 - On Windows, requires the FFmpeg shared runtime (`avcodec-63`, `avformat-63`,
   `avutil-61`, `swresample-7`, `swscale-10`), fetched at build time. macOS and

@@ -36,7 +36,7 @@ static const float TILE_FEATHER = 2.5;
 
 cbuffer SeamCB : register(b0) {
     float4 seamData[384]; // offset, tangent, bias, cut
-    float4 tileExtra[96]; // four independent tiles per row
+    float4 correction[384]; // U, V, additional MAX feather, unused
 };
 
 cbuffer ParamsCB : register(b1) {
@@ -144,12 +144,14 @@ struct FP {
     int secondTrack;
     float blend;
     float luma;
+    float2 chroma;
 };
 
 FP maxEac(float3 ray) {
     FP fp;
     fp.blend = 0.0;
     fp.luma = 0.0;
+    fp.chroma = 0.0;
     float ax = abs(ray.x), ay = abs(ray.y), az = abs(ray.z);
     int track = 0;
     int face = 1;
@@ -195,8 +197,11 @@ FP maxEac(float3 ray) {
     float cut = seamAt(3, row, base, 96, false);
     float distance = d - cut;
     int i = min(int(row), 95);
-    float extra = lerp(tileExtra[i][tile], tileExtra[min(i+1,95)][tile], row-i);
+    float3 adjust = lerp(correction[base+i], correction[base+min(i+1,95)], row-i).xyz;
+    float extra = adjust.z;
     float feather = min(TILE_FEATHER + extra, 30.5 - abs(cut) - abs(offset));
+    float blend = smooth01(0.5 + distance / (2.0 * feather));
+    fp.chroma = adjust.xy * weight * (0.5 - blend);
     if (distance <= -feather) {
         fp.first = left;
         fp.second = left;
@@ -213,7 +218,6 @@ FP maxEac(float3 ray) {
         fp.luma = -bias;
         return fp;
     }
-    float blend = smooth01(0.5 + distance / (2.0 * feather));
     fp.first = left;
     fp.second = right;
     fp.firstTrack = track;
@@ -227,6 +231,7 @@ FP dualLens(float3 ray) {
     FP fp;
     fp.blend = 0.0;
     fp.luma = 0.0;
+    fp.chroma = 0.0;
     int track = ray.z < 0.0 ? 1 : 0;
     if (abs(ray.z) >= 0.16) {
         fp.first = projectLens(track, ray);
@@ -243,6 +248,8 @@ FP dualLens(float3 ray) {
     float blend = smooth01(0.5 - distance / (2.0 * FEATHER));
     float weight = 1.0 - smooth01(abs(ray.z) / 0.16);
     float bias = seamRing(2, row) * weight * (0.5 - blend);
+    int i = int(row) % 384;
+    fp.chroma = lerp(correction[i].xy, correction[(i+1)%384].xy, frac(row)) * weight * (0.5 - blend);
     if (abs(distance) >= FEATHER) {
         int side = distance < 0.0 ? 1 : 0;
         fp.first = projectLens(side, seamAligned(ray, side, row));
@@ -311,6 +318,7 @@ float4 PSUV(float4 pos : SV_POSITION) : SV_TARGET {
         float2 uv2 = sampleUV(map.secondTrack, map.second);
         uv = lerp(uv, uv2, map.blend);
     }
+    uv = clamp(uv + map.chroma, 0.0, 255.0);
     if (flags.x > 0.5) uv = 128.0 + (uv - 128.0) * 224.0 / 255.0;
     uv = saturate(uv / 255.0);
     return float4(uv.x, uv.y, 0.0, 1.0);
@@ -319,7 +327,7 @@ float4 PSUV(float4 pos : SV_POSITION) : SV_TARGET {
 
 struct SeamCB {
     float data[384][4];
-    float tileExtra[96][4];
+    float correction[384][4];
 };
 struct ParamsCB {
     float horizonRight[4];
@@ -629,7 +637,9 @@ bool GpuStitcher::stitch(const AVFrame* first, const AVFrame* second, const Reco
         seamCb.data[i][1] = seam.tangent[i];
         seamCb.data[i][2] = seam.bias[i];
         seamCb.data[i][3] = seam.cut[i];
-        seamCb.tileExtra[i % Seam::tile_rows][i / Seam::tile_rows] = seam.extra_feather[i];
+        seamCb.correction[i][0] = seam.u[i];
+        seamCb.correction[i][1] = seam.v[i];
+        seamCb.correction[i][2] = seam.extra_feather[i];
     }
     ParamsCB params{};
     const Horizon h(gravity);

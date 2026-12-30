@@ -19,11 +19,12 @@ extern "C" {
 
 namespace vlc360 {
 
+template<bool KnownNV12 = false>
 inline double sample(const AVFrame& f, int plane, Pixel p) {
     const int shift = plane ? 1 : 0;
-    const bool nv12 = f.format == AV_PIX_FMT_NV12;
-    const bool p010 = f.format == AV_PIX_FMT_P010LE;
-    const bool planar10 = f.format == AV_PIX_FMT_YUV420P10LE;
+    const bool nv12 = KnownNV12 || f.format == AV_PIX_FMT_NV12;
+    const bool p010 = !KnownNV12 && f.format == AV_PIX_FMT_P010LE;
+    const bool planar10 = !KnownNV12 && f.format == AV_PIX_FMT_YUV420P10LE;
     const bool interleaved = nv12 || p010;
     const double siting = plane && f.chroma_location == AVCHROMA_LOC_LEFT ? 0.5 : 0.0;
     const int cw = f.width >> shift;
@@ -79,6 +80,10 @@ inline float luma_at(const AVFrame& f, int x, int y) {
 
 inline const Seam& align_seam(SeamMatcher& matcher, const Recording& rec,
                               const AVFrame& a, const AVFrame& b) {
+    matcher.observe([&](int track, double x, double y) {
+        const auto& frame = track ? b : a;
+        return luma_at(frame,int(x*frame.width),int(y*frame.height));
+    });
     const auto luma = [&](Pixel p) {
         const AVFrame& f = p.track ? b : a;
         return luma_at(f, int(p.x + 0.5), int(p.y + 0.5));
@@ -117,6 +122,29 @@ inline const Seam& align_seam(SeamMatcher& matcher, const Recording& rec,
                 values[i + half] = luma({x, y, track});
             }
         }
+    }, [&](const Seam& field, int row, double d) {
+        Pixel left{}, right{};
+        if (rec.max) {
+            const int tile = row / Seam::tile_rows;
+            const double x = (tile % 2 ? 2720 : 0) + 655.5 + d;
+            const double y = SeamMatcher::tile_y(row);
+            const double weight = 1-Seam::smooth(std::abs(d)/128);
+            const double shift = field.offset[row]*weight;
+            const double arc = field.tangent[row]*weight;
+            left = {x+shift,y+arc,tile/2};
+            right = {x+64-shift,y-arc,tile/2};
+        } else if (!rec.osmo) {
+            const double angle = SeamMatcher::patch_angle(row);
+            const Ray ray = Seam::shift({std::cos(angle),std::sin(angle),0},d);
+            left = rec.lenses[0].project(field.aligned(ray,0,row),0);
+            right = rec.lenses[1].project(field.aligned(ray,1,row),1);
+        } else {
+            return std::array<float,2>{};
+        }
+        const auto delta = [&](int plane) {
+            return float(sample(right.track ? b : a,plane,right)-sample(left.track ? b : a,plane,left));
+        };
+        return std::array{delta(1),delta(2)};
     });
 }
 
@@ -135,7 +163,7 @@ inline void stitch_nv12(const Recording& rec, const AVFrame* const frames[2],
                    || frames[0]->format == AV_PIX_FMT_YUVJ420P;
     const Horizon horizon(gravity);
 
-    auto process_rows = [&](int begin, int end) {
+    auto render = [&]<bool nv12>(int begin, int end) {
         for (int y = begin; y < end; ++y) {
             const double lat = std::numbers::pi * ((y + 0.5) / height - 0.5);
             const double c = std::cos(lat), s = std::sin(lat);
@@ -155,27 +183,33 @@ inline void stitch_nv12(const Recording& rec, const AVFrame* const frames[2],
                     right_c.z * lon.x + down_s.z + forward_c.z * lon.z};
                 const Footprint map = rec.max ? max_eac(ray, seam)
                                               : dual_lens(ray, rec.lenses, seam);
-                auto evaluate = [&](int plane) -> double {
-                    double pixel = sample(*frames[map.first.track], plane, map.first);
+                auto evaluate = [&](int plane, double correction) -> double {
+                    double pixel = sample<nv12>(*frames[map.first.track], plane, map.first);
                     if (map.blend > 0)
-                        pixel += map.blend * (sample(*frames[map.second.track], plane, map.second)
+                        pixel += map.blend * (sample<nv12>(*frames[map.second.track], plane, map.second)
                                               - pixel);
-                    if (plane == 0)
-                        pixel = std::clamp(pixel + map.luma, 0.0, 255.0);
+                    pixel = std::clamp(pixel + correction, 0.0, 255.0);
                     if (full)
                         pixel = plane ? 128 + (pixel - 128) * 224 / 255
                                       : 16 + pixel * 219 / 255;
                     return std::clamp(pixel + 0.5, 0.0, 255.0);
                 };
-                yrow[x] = std::uint8_t(evaluate(0));
+                yrow[x] = std::uint8_t(evaluate(0,map.luma));
                 if (uvrow && (x & 1) == 0) {
-                    uvrow[x] = std::uint8_t(evaluate(1));
-                    uvrow[x + 1] = std::uint8_t(evaluate(2));
+                    uvrow[x] = std::uint8_t(evaluate(1,map.u));
+                    uvrow[x + 1] = std::uint8_t(evaluate(2,map.v));
                 }
             }
         }
     };
 
+    // The hardware download has a known layout. Select the sampler once
+    // per worker to avoid checking the pixel format for each bilinear tap.
+    const bool both_nv12 = frames[0]->format == AV_PIX_FMT_NV12 && frames[1]->format == AV_PIX_FMT_NV12;
+    auto process_rows = [&](int begin, int end) {
+        if (both_nv12) render.template operator()<true>(begin,end);
+        else render.template operator()<false>(begin,end);
+    };
     if (threads <= 1) {
         process_rows(0, height);
         return;
