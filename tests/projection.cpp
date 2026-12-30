@@ -81,6 +81,26 @@ void tiles(SeamMatcher& matcher) {
         check(fp.blend == 0.5 && fp.first.track == fp.second.track &&
               fp.second.x-fp.first.x == 64, "MAX uses both copies at each side join");
     }
+    // Simulate severe parallax in just one tile. The other three should
+    // retain the narrow blend, even where the rows are adjacent in memory.
+    matcher.reset();
+    const Seam& conflict = matcher.match(true,false,[](int row, auto& a, auto& b) {
+        a.fill(30);
+        b.fill((row%Seam::rows)<Seam::tile_rows ? 230.f : 30.f);
+    });
+    check(conflict.extra_feather[95] > 0 && conflict.extra_feather[96] == 0, "local MAX feather");
+    const auto wider = max_eac(Ray{-1,0,0.01}.unit(),conflict);
+    check(wider.blend > 0.5 && wider.blend < 1, "occluded overlap blends gradually");
+    Seam tight = conflict;
+    tight.offset.fill(20);
+    tight.cut.fill(8);
+    for (int k=-32; k<=32; ++k) {
+        const auto fp = max_eac(Ray{-1,0,std::tan(k*std::numbers::pi/2624)}.unit(),tight);
+        if (fp.blend>0)
+            check(fp.first.x <= 686 && fp.second.x >= 689, "blend samples remain inside duplicated strip");
+    }
+    matcher.reset();
+    check(matcher.match(true,false,flat(100,100)).extra_feather[0] == 0, "width resets on seek");
 }
 }
 

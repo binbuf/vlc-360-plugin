@@ -36,6 +36,7 @@ static const float TILE_FEATHER = 2.5;
 
 cbuffer SeamCB : register(b0) {
     float4 seamData[384]; // offset, tangent, bias, cut
+    float4 tileExtra[96]; // four independent tiles per row
 };
 
 cbuffer ParamsCB : register(b1) {
@@ -185,13 +186,18 @@ FP maxEac(float3 ray) {
     int base = tile * 96;
     float row = y * (96.0 - 1.0) / 1343.0;
     float weight = 1.0 - smooth01(abs(d) / 128.0);
-    float shift = seamAt(0, row, base, 96, false) * weight;
+    float offset = seamAt(0, row, base, 96, false);
+    float shift = offset * weight;
     float bias = seamAt(2, row, base, 96, false) * weight * 0.5;
     float arc = seamAt(1, row, base, 96, false) * weight;
     float2 left = float2(start + x + shift, clamp(y + arc, 0.0, 1343.0));
     float2 right = float2(start + x + 64.0 - shift, clamp(y - arc, 0.0, 1343.0));
-    float distance = d - seamAt(3, row, base, 96, false);
-    if (distance <= -TILE_FEATHER) {
+    float cut = seamAt(3, row, base, 96, false);
+    float distance = d - cut;
+    int i = min(int(row), 95);
+    float extra = lerp(tileExtra[i][tile], tileExtra[min(i+1,95)][tile], row-i);
+    float feather = min(TILE_FEATHER + extra, 30.5 - abs(cut) - abs(offset));
+    if (distance <= -feather) {
         fp.first = left;
         fp.second = left;
         fp.firstTrack = track;
@@ -199,7 +205,7 @@ FP maxEac(float3 ray) {
         fp.luma = bias;
         return fp;
     }
-    if (distance >= TILE_FEATHER) {
+    if (distance >= feather) {
         fp.first = right;
         fp.second = right;
         fp.firstTrack = track;
@@ -207,7 +213,7 @@ FP maxEac(float3 ray) {
         fp.luma = -bias;
         return fp;
     }
-    float blend = smooth01(0.5 + distance / (2.0 * TILE_FEATHER));
+    float blend = smooth01(0.5 + distance / (2.0 * feather));
     fp.first = left;
     fp.second = right;
     fp.firstTrack = track;
@@ -313,6 +319,7 @@ float4 PSUV(float4 pos : SV_POSITION) : SV_TARGET {
 
 struct SeamCB {
     float data[384][4];
+    float tileExtra[96][4];
 };
 struct ParamsCB {
     float horizonRight[4];
@@ -622,6 +629,7 @@ bool GpuStitcher::stitch(const AVFrame* first, const AVFrame* second, const Reco
         seamCb.data[i][1] = seam.tangent[i];
         seamCb.data[i][2] = seam.bias[i];
         seamCb.data[i][3] = seam.cut[i];
+        seamCb.tileExtra[i % Seam::tile_rows][i / Seam::tile_rows] = seam.extra_feather[i];
     }
     ParamsCB params{};
     const Horizon h(gravity);

@@ -98,6 +98,13 @@ Interpolation returns the endpoint directly at either limit. X4 also
 estimates a floating-point log gain grid with exact unity for matching
 inputs. Both renderers currently use only the additive luma bias.
 
+For MAX, the matcher measures the remaining luma difference at the cut
+and its two neighbours after alignment and bias correction. It smooths
+the result within each tile and over time. Where the lenses still disagree,
+the CPU and D3D11 renderers widen the 2.5-pixel half-blend by up to 18
+source pixels, subject to the cut position, disparity and chroma margin
+inside the duplicated 64-column strip. A reset discards the previous width.
+
 The D3D11 path samples hardware-decoded NV12 textures directly with a
 full-screen shader (two passes: full-resolution Y target, half-resolution
 UV target) and reads the result back through staging textures into the VLC

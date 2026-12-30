@@ -54,6 +54,7 @@ struct Seam {
     static constexpr double tile_feather = 2.5;
     static constexpr double arc = std::numbers::pi/rows;
     std::array<float, rows> offset{}, tangent{}, bias{}, cut{};
+    std::array<float, rows> extra_feather{};
     std::array<float, rows * fusion_cols> fusion{};
     Seam() { fusion.fill(0.5f); }
     static float encode_gain(float gain) {
@@ -396,6 +397,26 @@ public:
                 k = previous[i][k];
             }
         }
+        if (max_layout) {
+            // A foreground occluder can leave no good cut. Estimate the
+            // remaining step after warping and exposure compensation.
+            std::array<float, Seam::rows> residual{};
+            for (int i=0; i<Seam::rows; ++i) {
+                const float x = extent + history.cut[i]/unit;
+                const float shift = history.offset[i]/unit;
+                for (int d=-1; d<=1; ++d) {
+                    const float delta = read(front[i],x+d+shift)-read(rear[i],x+d-shift);
+                    residual[i] += std::min(64.f,std::abs(delta+history.bias[i]))/3;
+                }
+            }
+            for (int i=0; i<Seam::rows; ++i) {
+                float error = 0;
+                for (int d=-2; d<=2; ++d)
+                    error += residual[neighbour(i,d,count)]*(3-std::abs(d))/9;
+                const float extra = 18.f * float(Seam::smooth((error-8)/40));
+                history.extra_feather[i] = valid ? std::lerp(history.extra_feather[i],extra,0.25f) : extra;
+            }
+        }
         // Image fusion: estimate a smooth per-cell log gain that matches the
         // two lenses across the overlap, including vignetting and lighting
         // differences that a single per-row exposure offset cannot remove.
@@ -510,15 +531,20 @@ inline Footprint max_eac(Ray ray, const Seam& seam = {}) {
     const int tile = 2*track + (face == 2);
     const double row = y*(Seam::tile_rows-1)/1343;
     const double weight = 1-Seam::smooth(std::abs(d)/128);
-    const double shift = Seam::at(seam.offset,row,tile*Seam::tile_rows,Seam::tile_rows,false)*weight;
+    const double offset = Seam::at(seam.offset,row,tile*Seam::tile_rows,Seam::tile_rows,false);
+    const double shift = offset*weight;
     const double bias = Seam::at(seam.bias,row,tile*Seam::tile_rows,Seam::tile_rows,false)*weight/2;
     const double arc = Seam::at(seam.tangent,row,tile*Seam::tile_rows,Seam::tile_rows,false)*weight;
     const Pixel left{start+x+shift,std::clamp(y+arc,0.0,1343.0),track};
     const Pixel right{start+x+64-shift,std::clamp(y-arc,0.0,1343.0),track};
-    const double distance = d-Seam::at(seam.cut,row,tile*Seam::tile_rows,Seam::tile_rows,false);
-    if (distance <= -Seam::tile_feather) return {left,{},0,bias};
-    if (distance >= Seam::tile_feather) return {right,{},0,-bias};
-    const double blend = Seam::smooth(0.5+distance/(2*Seam::tile_feather));
+    const double cut = Seam::at(seam.cut,row,tile*Seam::tile_rows,Seam::tile_rows,false);
+    const double distance = d-cut;
+    const double extra = Seam::at(seam.extra_feather,row,tile*Seam::tile_rows,Seam::tile_rows,false);
+    // Leave a pixel for chroma filtering at the edges of the duplicated strip.
+    const double feather = std::min(Seam::tile_feather+extra,30.5-std::abs(cut)-std::abs(offset));
+    if (distance <= -feather) return {left,{},0,bias};
+    if (distance >= feather) return {right,{},0,-bias};
+    const double blend = Seam::smooth(0.5+distance/(2*feather));
     return {left,right,blend,bias*(1-2*blend)};
 }
 
