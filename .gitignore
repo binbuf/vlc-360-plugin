@@ -1,0 +1,9 @@
+build/
+build-dev/
+.deps/
+dist/
+*.log
+*.dmp
+*.nv12
+trace.txt
+scenes/

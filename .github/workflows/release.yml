@@ -1,0 +1,48 @@
+name: Release installer
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-installer:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fetch FFmpeg shared runtime
+        shell: pwsh
+        run: ./tools/fetch-ffmpeg.ps1
+
+      - name: Build plugin
+        shell: pwsh
+        run: ./tools/build.ps1
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+
+      - name: Create installer
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}" -replace '^[vV]', ''
+          ./tools/make-installer.ps1 -Version $version
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vlc360-plugin-installer
+          path: dist/*.exe
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.exe
+          generate_release_notes: true
+
+
