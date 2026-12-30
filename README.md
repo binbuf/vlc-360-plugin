@@ -1,9 +1,9 @@
 # VLC 360 plugin (INSV / MAX .360)
 
-Native VLC 3.x Windows plugin for raw Insta360 X4 `.insv` and GoPro MAX `.360`
+Native VLC 3.x plugin for raw Insta360 X4 `.insv` and GoPro MAX `.360`
 recordings. It decodes both lenses, stitches to equirectangular NV12 on the
-GPU (or CPU fallback), and lets VLC's built-in spherical renderer handle
-360° navigation, seeking and audio.
+GPU on Windows (or CPU fallback), and uses CPU stitching on macOS and Linux.
+VLC's built-in spherical renderer handles 360° navigation, seeking and audio.
 
 ## Install (release installer)
 
@@ -20,6 +20,32 @@ From a source checkout, build and install the same way:
 .\tools\build.ps1
 .\tools\install.ps1    # run from an elevated PowerShell
 ```
+
+## Build from source (macOS / Linux)
+
+Requires CMake 3.20+, a C++20 compiler, `pkg-config`, and FFmpeg development
+libraries (`libavcodec`, `libavformat`, `libavutil`).
+
+Ubuntu/Debian:
+
+```bash
+sudo apt-get install build-essential cmake pkg-config \
+  libavcodec-dev libavformat-dev libavutil-dev
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+```
+
+macOS (Homebrew):
+
+```bash
+brew install cmake pkg-config ffmpeg
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+```
+
+The plugin is written to `build/bin/libvlc360_plugin.so` on Linux or
+`build/bin/libvlc360_plugin.dylib` on macOS. Copy it into VLC's
+`plugins/demux` directory.
 
 ## Dev run (without installing)
 
@@ -59,8 +85,8 @@ Booleans use `--no-insv360-*` to disable.
 | `--insv360-width` | `3840` | Output panorama width (height is half). |
 | `--insv360-level` | on | Level horizon from gyro/GPMF gravity. |
 | `--insv360-seam` | on | Per-frame lens seam correction. |
-| `--insv360-hw` | on | D3D11VA hardware HEVC decode. |
-| `--insv360-gpu` | on | D3D11 shader stitching. |
+| `--insv360-hw` | on | D3D11VA hardware HEVC decode (Windows; ignored elsewhere). |
+| `--insv360-gpu` | on | D3D11 shader stitching (Windows; ignored elsewhere). |
 | `--insv360-refine` | on | Refine X4 calibration on first frame. |
 | `--insv360-threads` | `0` | CPU stitch threads (`0` = all cores). |
 
@@ -76,19 +102,23 @@ rejected so VLC can fall back to its MP4 demuxer.
 
 ## Limitations
 
-- Windows x64 and VLC 3.x only (tested with VLC 3.0.24).
+- Windows x64, Linux and macOS with VLC 3.x. Windows x64 is playback-tested
+  with VLC 3.0.24; macOS and Linux are build-checked in CI and use software
+  HEVC decoding and CPU stitching.
 - GPU stitching still reads back NV12 to CPU for VLC's raw video ES; VLC 3.x
   has no GPU filter API for demuxers.
-- Seam analysis downloads hardware frames for CPU luma matching.
+- Seam analysis downloads hardware frames for CPU luma matching on Windows.
 - GoPro ambisonic PCM is ignored; stereo AAC is passed through.
-- Requires FFmpeg shared runtime (`avcodec-63`, `avformat-63`, `avutil-61`,
-  `swresample-7`, `swscale-10`), fetched at build time.
+- On Windows, requires the FFmpeg shared runtime (`avcodec-63`, `avformat-63`,
+  `avutil-61`, `swresample-7`, `swscale-10`), fetched at build time. macOS and
+  Linux link against system FFmpeg libraries.
 
 ## Release automation
 
 Pushing a tag like `v0.1.0` runs `.github/workflows/release.yml`, which
-builds the plugin, creates the Inno Setup installer and attaches it to the
-GitHub Release.
+builds the Windows plugin, creates the Inno Setup installer and attaches it to
+the GitHub Release. `.github/workflows/build.yml` compile-checks the plugin on
+Windows, Linux and macOS for pushes and pull requests.
 
 Build/design details are in `docs/design/architecture.md` and
 `docs/design/adr/`.

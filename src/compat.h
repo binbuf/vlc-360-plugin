@@ -30,6 +30,8 @@ typedef SSIZE_T ssize_t;
 #ifndef poll
 #define poll WSAPoll
 #endif
+#else
+#include <strings.h>
 #endif
 
 #ifndef N_

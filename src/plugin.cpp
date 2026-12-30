@@ -27,7 +27,9 @@ extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/hwcontext.h>
+#ifdef _WIN32
 #include <libavutil/hwcontext_d3d11va.h>
+#endif
 #include <libavutil/pixfmt.h>
 }
 
@@ -269,9 +271,11 @@ static void destroy_sys(insv_sys_t* s) {
 }
 
 static enum AVPixelFormat get_hw_format(AVCodecContext*, const enum AVPixelFormat* fmts) {
+#ifdef _WIN32
     for (const enum AVPixelFormat* p = fmts; *p != AV_PIX_FMT_NONE; ++p) {
         if (*p == AV_PIX_FMT_D3D11) return *p;
     }
+#endif
     return fmts[0];
 }
 
@@ -309,6 +313,7 @@ static bool open_one_decoder(insv_sys_t* s, int lens, bool hw, vlc_object_t* log
 }
 
 static bool open_decoders(insv_sys_t* s, bool try_hw, vlc_object_t* log) {
+#ifdef _WIN32
     if (try_hw) {
         if (av_hwdevice_ctx_create(&s->hw_device, AV_HWDEVICE_TYPE_D3D11VA,
                                    nullptr, nullptr, 0) >= 0) {
@@ -330,6 +335,9 @@ static bool open_decoders(insv_sys_t* s, bool try_hw, vlc_object_t* log) {
             msg_Warn(log, "insv360: D3D11VA device unavailable, using software HEVC decoding");
         }
     }
+#else
+    (void)try_hw;
+#endif
     if (!open_one_decoder(s, 0, false, log) || !open_one_decoder(s, 1, false, log)) {
         for (auto& dec : s->vdec) {
             if (dec) avcodec_free_context(&dec);
@@ -546,7 +554,11 @@ static AVFrame* download_cpu_frame(const AVFrame* src, bool full, std::string& e
 }
 
 static bool ensure_cpu_frame(DecodedFrame& df, std::string& error) {
+#ifdef _WIN32
     if (!df.frame || df.frame->format != AV_PIX_FMT_D3D11) return true;
+#else
+    if (!df.frame || !df.frame->hw_frames_ctx) return true;
+#endif
     AVFrame* cpu = download_cpu_frame(df.frame, df.full, error);
     if (!cpu) return false;
     av_frame_free(&df.frame);
@@ -562,8 +574,12 @@ static block_t* make_video_block(insv_sys_t* s, double time, vlc_object_t* log) 
     s->lens[1].pop_front();
     AVFrame* frames[2] = {first.frame, second.frame};
     AVFrame* cpuFrames[2] = {nullptr, nullptr};
+#ifdef _WIN32
     const bool hwFrames = frames[0]->format == AV_PIX_FMT_D3D11 &&
                           frames[1]->format == AV_PIX_FMT_D3D11;
+#else
+    const bool hwFrames = false;
+#endif
     const bool needAnalysisCpu = s->use_gpu && hwFrames && (!s->refined || s->seam_enabled);
     if (needAnalysisCpu) {
         auto t0 = std::chrono::steady_clock::now();
