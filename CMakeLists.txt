@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
 project(vlc360_plugin CXX)
 
+include(CTest)
+option(VLC360_SANITIZE_TESTS "Run projection tests with address and undefined behavior sanitizers" OFF)
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -68,6 +71,22 @@ set_target_properties(insv360 PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
+
+if(BUILD_TESTING)
+    add_executable(projection_tests tests/projection.cpp)
+    target_include_directories(projection_tests PRIVATE src)
+    if(MSVC)
+        target_compile_definitions(projection_tests PRIVATE $<$<CONFIG:Release>:_ITERATOR_DEBUG_LEVEL=1>)
+    else()
+        target_compile_definitions(projection_tests PRIVATE _GLIBCXX_ASSERTIONS)
+    endif()
+    if(VLC360_SANITIZE_TESTS)
+        target_compile_options(projection_tests PRIVATE -fsanitize=address,undefined
+                               -fno-sanitize-recover=all -fno-omit-frame-pointer)
+        target_link_options(projection_tests PRIVATE -fsanitize=address,undefined)
+    endif()
+    add_test(NAME projection COMMAND projection_tests)
+endif()
 
 
 

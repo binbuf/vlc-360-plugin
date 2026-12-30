@@ -83,6 +83,10 @@ and Page Down to change the spherical field of view.
 
 ## Verify
 
+The synthetic projection and seam tests run without VLC or sample videos.
+After building, run `ctest --test-dir build -C Release --output-on-failure`.
+For Windows playback checks with local recordings, run
+
 ```powershell
 .\tools\verify.ps1
 ```
@@ -133,8 +137,8 @@ rejected so VLC can fall back to its MP4 demuxer.
 
 Pushing a tag like `v0.1.0` runs `.github/workflows/release.yml`, which
 builds the Windows plugin, creates the Inno Setup installer and attaches it to
-the GitHub Release. `.github/workflows/build.yml` compile-checks the plugin on
-Windows, Linux and macOS for pushes and pull requests.
+the GitHub Release. `.github/workflows/build.yml` builds the plugin and runs
+projection tests on Windows, Linux and macOS for pushes and pull requests.
 
 Build/design details are in `docs/design/architecture.md` and
 `docs/design/adr/`.

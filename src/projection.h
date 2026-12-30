@@ -40,13 +40,11 @@ struct Footprint {
     Pixel first, second;
     double blend;
     double luma = 0;
-    double gain_first = 1;
-    double gain_second = 1;
 };
 
 // Per-row half-disparity in lens direction cosines or MAX tile pixels.
 // Linear interpolation closes the lens ring, but never crosses MAX tiles.
-// The X4/Osmo fusion grid stores log-encoded symmetric gain in [0.5, 2].
+// The X4 fusion grid stores log-encoded symmetric gain in [0.5, 2].
 struct Seam {
     static constexpr int rows = 384;
     static constexpr int tile_rows = rows / 4;
@@ -55,26 +53,13 @@ struct Seam {
     static constexpr double feather = 0.0025;
     static constexpr double tile_feather = 2.5;
     static constexpr double arc = std::numbers::pi/rows;
-    // Insta360 Studio's normalized angular blend uses lambda 5.2. Eight
-    // degrees keeps the S-curve transition well inside the sampled overlap.
-    static constexpr double blend_degrees = 8.0;
     std::array<float, rows> offset{}, tangent{}, bias{}, cut{};
     std::array<float, rows * fusion_cols> fusion{};
     Seam() { fusion.fill(0.5f); }
-    static double alpha_normalized(double x) {
-        x = std::clamp(x, 0.0, 1.0);
-        return x <= 0.5 ? 0.5 * std::pow(2 * x, 5.2) : 1 - 0.5 * std::pow(2 * (1 - x), 5.2);
-    }
-    // Weight of the second/rear lens for a signed distance from the cut.
-    static double blend_weight(double distance) {
-        const double degrees = std::asin(std::clamp(distance, -1.0, 1.0)) *
-                               180.0 / std::numbers::pi;
-        return alpha_normalized(std::clamp(0.5 - degrees / blend_degrees, 0.0, 1.0));
-    }
     static float encode_gain(float gain) {
         gain = std::clamp(gain, 0.5f, 2.0f);
         const float encoded = (std::log(gain) / std::log(2.0f) + 1.0f) * 0.5f;
-        return std::round(std::clamp(encoded, 0.0f, 1.0f) * 255.0f) / 255.0f;
+        return encoded;
     }
     static float decode_gain(float encoded) {
         return std::exp((std::clamp(encoded, 0.0f, 1.0f) - 0.5f) * 2.0f * std::log(2.0f));
@@ -173,10 +158,6 @@ private:
         if (count==Seam::rows) return (row+delta+count)%count;
         return row/count*count+std::clamp(row%count+delta,0,count-1);
     }
-    static float read(const Profile& profile, float x) {
-        const int n = int(x);
-        return std::lerp(profile[n],profile[n+1],x-float(n));
-    }
 
     // Solve a small robust optical flow update about the radial match.
     // The derivatives add because the two views move in opposite directions.
@@ -230,6 +211,14 @@ private:
     }
 public:
     static constexpr int profile_size = 2*extent+1;
+    static float read(const Profile& profile, float x) {
+        // The gain grid includes both endpoints. At the last sample there
+        // is no right neighbour, even when its weight would be zero.
+        if (x <= 0) return profile.front();
+        if (x >= profile_size-1) return profile.back();
+        const int n = int(x);
+        return std::lerp(profile.at(n), profile.at(n+1), x-n);
+    }
     // Three parallel profiles per control point, one pitch apart.
     static constexpr int lane(int index) {
         return index < Seam::rows ? 0 : index < 2*Seam::rows ? -1 : 1;
@@ -617,23 +606,11 @@ inline void refine_x4(std::array<Lens,2>& lenses, Sample sample) {
 }
 
 template<class Model>
-inline Footprint dual_lens(Ray ray, const std::array<Model, 2>& lenses, const Seam& seam,
-                           bool fused = false) {
+inline Footprint dual_lens(Ray ray, const std::array<Model, 2>& lenses, const Seam& seam) {
     const int track = ray.z < 0;
     if (std::abs(ray.z) >= 0.16) return {lenses[track].project(ray, track), {}, 0};
     const double row = Seam::ring(ray);
     const double distance = ray.z-Seam::at(seam.cut,row,0,Seam::rows,true);
-    if (fused) {
-        const double weight = 1-Seam::smooth(std::abs(ray.z)/0.16);
-        const double gain = 1+(seam.gain(row,ray.z)-1)*weight;
-        const double blend = Seam::blend_weight(distance);
-        if (blend <= 0)
-            return {lenses[0].project(seam.aligned(ray,0,row),0),{},0,0,gain,1};
-        if (blend >= 1)
-            return {lenses[1].project(seam.aligned(ray,1,row),1),{},0,0,1/gain,1};
-        return {lenses[0].project(seam.aligned(ray,0,row),0), lenses[1].project(seam.aligned(ray,1,row),1),
-                blend,0,gain,1/gain};
-    }
     const double blend = Seam::smooth(0.5-distance/(2*Seam::feather));
     const double bias = Seam::at(seam.bias,row,0,Seam::rows,true)*
         (1-Seam::smooth(std::abs(ray.z)/0.16))*(0.5-blend);

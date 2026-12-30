@@ -44,8 +44,11 @@ jobs:
       - name: Build (macOS/Linux)
         if: runner.os != 'Windows'
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DVLC360_SANITIZE_TESTS=ON
           cmake --build build --config Release --parallel
+
+      - name: Test projection and seam matching
+        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
 
       - name: Verify output
         shell: bash

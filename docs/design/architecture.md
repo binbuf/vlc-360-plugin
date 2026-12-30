@@ -93,6 +93,11 @@ For each synchronized pair:
    seam overlap, apply seam exposure correction, convert full-range camera
    YUV to limited-range BT.709, and write NV12.
 
+The matcher samples 33 values per profile including both endpoints.
+Interpolation returns the endpoint directly at either limit. X4 also
+estimates a floating-point log gain grid with exact unity for matching
+inputs. Both renderers currently use only the additive luma bias.
+
 The D3D11 path samples hardware-decoded NV12 textures directly with a
 full-screen shader (two passes: full-resolution Y target, half-resolution
 UV target) and reads the result back through staging textures into the VLC
@@ -146,6 +151,8 @@ On the development machine (Ryzen 9 7900X3D, RTX 4080, VLC 3.0.24) with
 - `.github/workflows/release.yml` runs on `v*` tag pushes: it fetches
   FFmpeg, builds the Windows plugin, compiles the installer with Inno Setup and
   attaches it to the GitHub Release.
-- `.github/workflows/build.yml` compile-checks the plugin on Windows, Linux
-  and macOS for pushes and pull requests.
+- `.github/workflows/build.yml` builds the plugin and runs synthetic CTest
+  checks on Windows, Linux and macOS. Linux and macOS run the projection
+  tests with address and undefined behavior sanitizers. The tests require
+  no media or VLC process.
 
