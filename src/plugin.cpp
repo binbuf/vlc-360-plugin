@@ -56,6 +56,8 @@ using namespace vlc360;
 #define CFG_PREFIX "insv360-"
 #define WIDTH_TEXT N_("Output panorama width")
 #define WIDTH_LONGTEXT N_("Stitched equirectangular output width in pixels (height is half). Default 3840.")
+#define FOV_TEXT N_("Initial horizontal field of view")
+#define FOV_LONGTEXT N_("Horizontal field of view in degrees when playback starts. Use Page Up and Page Down to zoom.")
 #define LEVEL_TEXT N_("Level horizon")
 #define LEVEL_LONGTEXT N_("Use the embedded gyro or GPMF gravity data to level the horizon.")
 #define SEAM_TEXT N_("Seam correction")
@@ -81,6 +83,8 @@ vlc_module_begin()
     set_callbacks(Open, Close)
     add_shortcut("insv360")
     add_integer(CFG_PREFIX "width", 3840, WIDTH_TEXT, WIDTH_LONGTEXT, false)
+    add_integer_with_range(CFG_PREFIX "fov", 110, FIELD_OF_VIEW_DEGREES_MIN,
+                           FIELD_OF_VIEW_DEGREES_MAX, FOV_TEXT, FOV_LONGTEXT, false)
     add_bool(CFG_PREFIX "level", true, LEVEL_TEXT, LEVEL_LONGTEXT, false)
     add_bool(CFG_PREFIX "seam", true, SEAM_TEXT, SEAM_LONGTEXT, false)
     add_bool(CFG_PREFIX "hw", true, HW_TEXT, HW_LONGTEXT, false)
@@ -1060,6 +1064,9 @@ static int Open(vlc_object_t* obj) {
     vfmt.video.i_sar_num = 1;
     vfmt.video.i_sar_den = 1;
     vfmt.video.projection_mode = PROJECTION_MODE_EQUIRECTANGULAR;
+    const float fov = std::clamp(static_cast<float>(var_InheritInteger(obj, CFG_PREFIX "fov")),
+                                 FIELD_OF_VIEW_DEGREES_MIN, FIELD_OF_VIEW_DEGREES_MAX);
+    vfmt.video.pose.fov = fov;
     vfmt.video.orientation = ORIENT_NORMAL;
     vfmt.video.primaries = COLOR_PRIMARIES_BT709;
     vfmt.video.transfer = TRANSFER_FUNC_BT709;
@@ -1106,11 +1113,11 @@ static int Open(vlc_object_t* obj) {
     d->p_sys = reinterpret_cast<demux_sys_t*>(s);
     d->pf_demux = Demux;
     d->pf_control = Control;
-    msg_Info(obj, "insv360: opened %s (%s, %.2fs, %.3f fps, %dx%d, %s, %s)",
+    msg_Info(obj, "insv360: opened %s (%s, %.2fs, %.3f fps, %dx%d, %s, %s, fov=%.0f)",
              d->psz_file, max ? "GoPro MAX .360" : "Insta360 X4 INSV",
              s->duration, s->fps, s->width, s->height,
              s->hw ? "D3D11VA" : "software",
-             s->use_gpu ? "GPU stitch" : "CPU stitch");
+             s->use_gpu ? "GPU stitch" : "CPU stitch", fov);
     return VLC_SUCCESS;
 }
 

@@ -13,19 +13,9 @@ $root = Split-Path $PSScriptRoot -Parent
 if (-not $FfmpegDir) { $FfmpegDir = Join-Path $root '.deps\ffmpeg' }
 if (-not $PluginDll) { $PluginDll = Join-Path $root 'build\bin\Release\libvlc360_plugin.dll' }
 
-if (-not (Test-Path $VlcExe)) { throw "VLC not found: $VlcExe" }
-if (-not (Test-Path $PluginDll)) { throw "Plugin not built: $PluginDll" }
-if (-not (Test-Path (Join-Path $FfmpegDir 'bin\avcodec-63.dll'))) {
-    throw "FFmpeg runtime not found in $FfmpegDir\bin (run tools\fetch-ffmpeg.ps1)"
-}
-
 $work = Join-Path $env:TEMP 'vlc360-verify'
 if (Test-Path $work) { Remove-Item $work -Recurse -Force }
-New-Item -ItemType Directory -Force -Path (Join-Path $work 'plugins') | Out-Null
-Copy-Item $PluginDll (Join-Path $work 'plugins\libvlc360_plugin.dll') -Force
-
-$env:VLC_PLUGIN_PATH = Join-Path $work 'plugins'
-$env:INSV360_FFMPEG_DIR = Join-Path $FfmpegDir 'bin'
+$VlcExe = & "$PSScriptRoot\prepare-vlc.ps1" -VlcExe $VlcExe -PluginDll $PluginDll -FfmpegDir $FfmpegDir -WorkDir $work
 
 $script:failures = 0
 $script:passes = 0
@@ -43,6 +33,8 @@ function Invoke-VlcCase {
     Remove-Item $log -ErrorAction SilentlyContinue
     $vlcArgs = @(
         '--intf', 'dummy',
+        '--ignore-config',
+        '--no-one-instance',
         '--no-crashdump',
         '--no-plugins-cache',
         '--no-metadata-network-access',
@@ -53,7 +45,7 @@ function Invoke-VlcCase {
         "--logfile=$log",
         '--verbose=2'
     ) + $ExtraArgs + @("`"$Path`"")
-    $p = Start-Process -FilePath $VlcExe -ArgumentList $vlcArgs -PassThru
+    $p = Start-Process -FilePath $VlcExe -ArgumentList $vlcArgs -PassThru -WindowStyle Hidden
     if (-not $p.WaitForExit($TimeoutSeconds * 1000)) {
         try { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } catch {}
         Write-Host "FAIL $Name (timeout)" -ForegroundColor Red
@@ -87,7 +79,7 @@ $commonHeadless = @('--aout=dummy', '--vout=dummy', '--play-and-exit')
 
 if (Test-Path $Insv) {
     Invoke-VlcCase -Name 'insv-gpu' -Path $Insv -ExtraArgs ($commonHeadless + @('--stop-time=2')) `
-        -Expected @('opened .*Insta360 X4 INSV', 'GPU stitch', 'closed after [5-9][0-9] frames')
+        -Expected @('opened .*Insta360 X4 INSV.*fov=110\b', 'GPU stitch', 'closed after [5-9][0-9] frames')
     Invoke-VlcCase -Name 'insv-cpu' -Path $Insv -ExtraArgs ($commonHeadless + @('--stop-time=1', '--no-insv360-gpu', '--insv360-threads=16')) `
         -Expected @('opened .*Insta360 X4 INSV', 'CPU stitch', 'closed after [23][0-9] frames')
     Invoke-VlcCase -Name 'insv-seek' -Path $Insv -ExtraArgs ($commonHeadless + @('--start-time=10', '--stop-time=11')) `
@@ -100,9 +92,24 @@ if (Test-Path $Insv) {
 
 if (Test-Path $Max) {
     Invoke-VlcCase -Name 'max-gpu' -Path $Max -ExtraArgs ($commonHeadless + @('--stop-time=2')) `
-        -Expected @('opened .*GoPro MAX \.360', 'GPU stitch', 'closed after [5-9][0-9] frames')
+        -Expected @('opened .*GoPro MAX \.360.*fov=110\b', 'GPU stitch', 'closed after [5-9][0-9] frames')
     Invoke-VlcCase -Name 'max-tail' -Path $Max -ExtraArgs ($commonHeadless + @('--start-time=73', '--stop-time=75')) `
         -Expected @('seek to 73\.000s', 'discarding unmatched tail frames', 'closed after [45][0-9] frames')
+}
+
+if ((Test-Path $Max) -or (Test-Path $Insv)) {
+    $fovSample = if (Test-Path $Max) { $Max } else { $Insv }
+    foreach ($case in @(
+        @{ Input = 80;  Expected = 80  }
+        @{ Input = 20;  Expected = 20  }
+        @{ Input = 150; Expected = 150 }
+        @{ Input = 10;  Expected = 20  }
+        @{ Input = 200; Expected = 150 }
+    )) {
+        Invoke-VlcCase -Name "fov-$($case.Input)" -Path $fovSample `
+            -ExtraArgs ($commonHeadless + @('--stop-time=0.25', "--insv360-fov=$($case.Input)")) `
+            -Expected @("insv360: opened .*fov=$($case.Expected)\b", 'closed after [1-9][0-9]* frames')
+    }
 }
 
 if ((Test-Path $InsvLong) -and $InsvLong -ne $Insv) {

@@ -27,6 +27,13 @@ The video elementary stream is declared as `VLC_CODEC_NV12` with
 `PROJECTION_MODE_EQUIRECTANGULAR`, so VLC 3.0's built-in 360 renderer and
 gesture handling apply without custom navigation code.
 
+For both formats, `Open` sets `vfmt.video.pose.fov` before `es_out_Add()`.
+The `--insv360-fov` option defaults to 110° horizontally and is clamped to
+VLC's 20–150° range. Yaw, pitch and roll keep VLC's defaults. This initial
+pose is stream metadata and leaves the stitched panorama unchanged.
+VLC handles mouse dragging, arrow keys and Page Up/Down. The demuxer
+does not reapply the starting pose on seek or pause/resume.
+
 ## Module layout
 
 - `src/plugin.cpp`: VLC module descriptor, file validation, FFmpeg

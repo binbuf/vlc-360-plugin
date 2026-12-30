@@ -54,17 +54,32 @@ The plugin is written to `build/bin/libvlc360_plugin.so` on Linux or
 .\tools\run-vlc.ps1 'C:\Users\dan\Desktop\360 videos\GS010010.360'
 ```
 
-`run-vlc.ps1` sets `VLC_PLUGIN_PATH` to a directory containing only the
-plugin DLL and sets `INSV360_FFMPEG_DIR` to `.deps\ffmpeg\bin`. VLC must not
-see the FFmpeg DLLs in a plugin scan directory.
+`run-vlc.ps1` and `verify.ps1` use the plugin you just built. If a version
+is already installed, they run a private copy of VLC with the new DLL.
+Otherwise, they set `VLC_PLUGIN_PATH` to a directory containing only the
+plugin DLL. Both keep the FFmpeg runtime outside VLC's plugin scan paths.
 
-Manual equivalent:
+To launch manually when the plugin is not installed, use the following commands.
 
 ```powershell
 $env:VLC_PLUGIN_PATH = "D:\repos\binbuf\vlc-360-plugin\build\bin\Release"
 $env:INSV360_FFMPEG_DIR = "D:\repos\binbuf\vlc-360-plugin\.deps\ffmpeg\bin"
 vlc.exe --no-plugins-cache --no-crashdump --demux=insv360 recording.insv
 ```
+
+## Playback controls
+
+The starting view spans 110° horizontally. With the video focused, use
+VLC's default 360° controls to adjust the view during playback.
+
+| Input | Action |
+| --- | --- |
+| Drag with the left mouse button | Look around |
+| Arrow keys | Look left, right, up or down |
+| Page Up / Page Down | Zoom in / out |
+
+VLC's **Video > Zoom** menu changes the video display size. Use Page Up
+and Page Down to change the spherical field of view.
 
 ## Verify
 
@@ -73,8 +88,8 @@ vlc.exe --no-plugins-cache --no-crashdump --demux=insv360 recording.insv
 ```
 
 Runs headless checks for INSV and MAX playback, GPU and CPU stitching,
-seeking, EOF tail handling and audio output. Sample paths can be overridden
-with `-Insv`, `-InsvLong` and `-Max`.
+initial field of view and its limits, seeking, EOF tail handling and audio
+output. Override the sample paths with `-Insv`, `-InsvLong` and `-Max`.
 
 ## Options
 
@@ -83,6 +98,7 @@ Booleans use `--no-insv360-*` to disable.
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--insv360-width` | `3840` | Output panorama width (height is half). |
+| `--insv360-fov` | `110` | Initial horizontal field of view in whole degrees, clamped to 20–150. Use `--insv360-fov=80` for VLC's usual starting view. |
 | `--insv360-level` | on | Level horizon from gyro/GPMF gravity. |
 | `--insv360-seam` | on | Per-frame lens seam correction. |
 | `--insv360-hw` | on | D3D11VA hardware HEVC decode (Windows; ignored elsewhere). |
