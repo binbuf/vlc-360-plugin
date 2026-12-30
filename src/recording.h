@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <span>
 #include <stdexcept>
 #include <string_view>
@@ -116,9 +117,17 @@ struct Recording {
             for (double& v : lens.p) {
                 const auto end = values.find('_');
                 require(end != std::string_view::npos && end > 0, "Missing X4 lens parameters");
+#ifdef __APPLE__
+                // libc++ floating-point from_chars requires macOS 26.
+                std::istringstream input{std::string(values.substr(0, end))};
+                input.imbue(std::locale::classic());
+                input >> std::noskipws >> v;
+                const bool valid = values.front() != '+' && input && input.eof();
+#else
                 const auto parsed = std::from_chars(values.data(), values.data()+end, v);
-                require(parsed.ec == std::errc{} && parsed.ptr == values.data()+end && std::isfinite(v)
-                        && std::abs(v) <= 20000, "Invalid X4 lens parameters");
+                const bool valid = parsed.ec == std::errc{} && parsed.ptr == values.data()+end;
+#endif
+                require(valid && std::isfinite(v) && std::abs(v) <= 20000, "Invalid X4 lens parameters");
                 values.remove_prefix(end+1);
             }
             const auto& p = lens.p;

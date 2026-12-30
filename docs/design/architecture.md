@@ -159,7 +159,7 @@ On the development machine (Ryzen 9 7900X3D, RTX 4080, VLC 3.0.24) with
 - Windows x64, Linux and macOS are supported with VLC 3.x. D3D11VA hardware
   decoding and GPU stitching are Windows-only; macOS and Linux use software
   HEVC decoding and CPU stitching. Only Windows x64 has been playback-tested;
-  macOS and Linux are build-checked in CI.
+  CI tests package installation and demuxer activation on all platforms.
 
 ## Packaging and release
 
@@ -171,14 +171,22 @@ On the development machine (Ryzen 9 7900X3D, RTX 4080, VLC 3.0.24) with
   selected directory, and refreshes the VLC plugin cache.
 - `tools/make-installer.ps1` compiles the installer to
   `dist\\vlc360-plugin-<version>-setup.exe`.
-- On a `v*` tag push, `.github/workflows/release.yml` calls the reusable
-  build workflow at the tagged commit. Publication requires all three jobs
-  to pass. Inno Setup packages the tested Windows DLL with the pinned FFmpeg
-  runtime. GitHub Releases receives the installer and the Linux and macOS
-  plugins, which link against system FFmpeg libraries.
-- `.github/workflows/build.yml` builds the plugin, checks the exported VLC 3
-  entry point and runs synthetic CTest checks on Windows, Linux and macOS.
-  Linux and macOS run the projection
-  tests with address and undefined behavior sanitizers. The tests require
-  no media or VLC process.
-
+- Linux builds use the native VLC 3 plugin SDK and FFmpeg development
+  libraries. The Ubuntu 24.04, Ubuntu 26.04 and Debian 13 amd64 jobs check
+  the time64 entry point and package the module in the multiarch VLC
+  directory. `dpkg-shlibdeps` resolves ABI dependencies. Other native
+  installations can build from the portable Linux source archive.
+- The macOS package installs a separate VLC 360 launcher. It passes a
+  process-local `VLC_PLUGIN_PATH` to the original Apple silicon VLC 3 binary.
+  The plugin includes a static subset of FFmpeg. See
+  [ADR 0006](adr/0006-native-packages.md).
+- `.github/workflows/build.yml` builds each target, checks the VLC 3 entry
+  point and runs projection, calibration and seam tests. Linux and macOS
+  also run those tests with address and undefined behavior sanitizers.
+  Each job installs its package twice, verifies the installed binary,
+  launches VLC with a truncated recording and checks removal.
+  The expected FFmpeg rejection confirms demuxer activation, leaving
+  successful playback and visual correctness to recording-based tests.
+- On a version tag, `.github/workflows/release.yml` requires all five jobs
+  to pass. It verifies the release inventory and publishes the tested
+  assets and SHA-256 checksums without rebuilding installers.

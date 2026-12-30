@@ -1,4 +1,5 @@
 #include "projection.h"
+#include "recording.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -13,6 +14,20 @@ void check(bool ok, const char* description) {
     if (!ok) {
         std::fprintf(stderr, "Failed: %s\n", description);
         std::exit(EXIT_FAILURE);
+    }
+}
+
+void calibration() {
+    Recording rec;
+    const std::string rest =
+        "_4620_4620_4000_3000_-1.2_0_90_0_0_0_0_0_0_0_0_16000_6000_71_"
+        "2_4620_4620_12000_3000_0_0_90_0_0_0_0_0_0_0_0_16000_6000_71_197632";
+    rec.calibration("2_2.1e0" + rest);
+    check(rec.lenses[0].p[0] == 2.1 && rec.lenses[0].p[5] == -1.2, "X4 decimal lens data");
+    for (auto value : {"2.1x", " 2", "+2", "nan", "2,1", "2e"}) {
+        try { rec.calibration(std::string("2_") + value + rest); }
+        catch (const std::runtime_error&) { continue; }
+        check(false, "invalid X4 decimal");
     }
 }
 
@@ -170,6 +185,7 @@ void tiles(SeamMatcher& matcher) {
 }
 
 int main() {
+    calibration();
     auto matcher = std::make_unique<SeamMatcher>();
     interpolation();
     exposure(*matcher);

@@ -21,10 +21,10 @@ add_library(insv360 MODULE
     src/gpu_stitch.cpp
 )
 
-target_include_directories(insv360 PRIVATE
-    src
-    third_party/vlc/include
-)
+target_include_directories(insv360 PRIVATE src)
+if(WIN32 OR APPLE)
+    target_include_directories(insv360 PRIVATE third_party/vlc/include)
+endif()
 
 target_compile_definitions(insv360 PRIVATE
     MODULE_STRING=\"insv360\"
@@ -60,6 +60,10 @@ else()
         target_link_options(insv360 PRIVATE "-Wl,-undefined,dynamic_lookup")
         set(PLUGIN_SUFFIX ".dylib")
     else()
+        # Use the distribution's plugin ABI, including its time64 suffix.
+        pkg_check_modules(VLC REQUIRED IMPORTED_TARGET vlc-plugin>=3 vlc-plugin<4)
+        target_link_libraries(insv360 PRIVATE PkgConfig::VLC)
+        target_link_options(insv360 PRIVATE "-Wl,-z,defs")
         set(PLUGIN_SUFFIX ".so")
     endif()
 endif()

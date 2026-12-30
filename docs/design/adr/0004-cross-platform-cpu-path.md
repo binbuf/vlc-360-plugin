@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted and implemented.
+Accepted and implemented. [ADR 0006](0006-native-packages.md) supersedes
+the release packaging, Linux SDK and CI verification decisions.
 
 ## Context
 

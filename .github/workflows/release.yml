@@ -16,46 +16,43 @@ jobs:
     needs: build
     permissions:
       contents: write
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Download tested plugins
+      - name: Download tested packages
         uses: actions/download-artifact@v4
         with:
           pattern: vlc360-plugin-*
           merge-multiple: true
-          path: build/bin/Release
+          path: dist
 
-      - name: Fetch FFmpeg shared runtime
-        shell: pwsh
-        run: ./tools/fetch-ffmpeg.ps1
-
-      - name: Install Inno Setup
-        shell: pwsh
-        run: choco install innosetup -y --no-progress
-
-      - name: Create installer
-        shell: pwsh
+      - name: Check release inventory and generate checksums
+        working-directory: dist
         run: |
-          $version = $env:GITHUB_REF_NAME -replace '^[vV]', ''
-          ./tools/make-installer.ps1 -Version $version
-
-      - name: Upload installer artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: vlc360-plugin-installer
-          path: dist/*.exe
+          v=${GITHUB_REF_NAME#v}
+          files=(
+            "vlc360-plugin-$v-setup.exe"
+            "vlc360-plugin-$v-macos-arm64.pkg"
+            "vlc360-plugin_${v}_ubuntu24.04_amd64.deb"
+            "vlc360-plugin_${v}_ubuntu26.04_amd64.deb"
+            "vlc360-plugin_${v}_debian13_amd64.deb"
+            "vlc360-plugin-$v-linux.tar.gz"
+            libvlc360_plugin.so libvlc360_plugin.dylib ffmpeg-8.0.4.tar.xz
+          )
+          for asset in "${files[@]}"; do test -s "$asset"; done
+          sha256sum "${files[@]}" > SHA256SUMS
+          sha256sum -c SHA256SUMS
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/*.exe
-            build/bin/Release/libvlc360_plugin.so
-            build/bin/Release/libvlc360_plugin.dylib
+            dist/*-setup.exe
+            dist/*.pkg
+            dist/*.deb
+            dist/*-linux.tar.gz
+            dist/libvlc360_plugin.so
+            dist/libvlc360_plugin.dylib
+            dist/ffmpeg-8.0.4.tar.xz
+            dist/SHA256SUMS
           fail_on_unmatched_files: true
           generate_release_notes: true
-
-

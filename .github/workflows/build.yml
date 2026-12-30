@@ -17,28 +17,54 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            artifact: libvlc360_plugin.dll
+            artifact: windows-x64
             path: build/bin/Release/libvlc360_plugin.dll
           - os: ubuntu-latest
-            artifact: libvlc360_plugin.so
+            artifact: ubuntu24
+            image: ubuntu:24.04
             path: build/bin/libvlc360_plugin.so
-          - os: macos-latest
-            artifact: libvlc360_plugin.dylib
+          - os: ubuntu-latest
+            artifact: ubuntu26
+            image: ubuntu:26.04
+            path: build/bin/libvlc360_plugin.so
+          - os: ubuntu-latest
+            artifact: debian13
+            image: debian:13
+            path: build/bin/libvlc360_plugin.so
+          # Test the launcher and calibration parser on pre-26 Apple libc++.
+          - os: macos-15
+            artifact: macos-arm64
             path: build/bin/libvlc360_plugin.dylib
     runs-on: ${{ matrix.os }}
+    container: ${{ matrix.image }}
+    timeout-minutes: 25
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
       - name: Install dependencies (Linux)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential cmake pkg-config libavcodec-dev libavformat-dev libavutil-dev
+          apt-get update
+          apt-get install -y --no-install-recommends git file ca-certificates build-essential cmake pkg-config \
+            libavcodec-dev libavformat-dev libavutil-dev libvlccore-dev python3
+
+      - uses: actions/checkout@v4
+
+      - name: Select package version
+        shell: bash
+        run: |
+          version=0.0.0
+          if [[ $GITHUB_REF_TYPE == tag ]]; then version=${GITHUB_REF_NAME#v}; fi
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Install dependencies (macOS)
         if: runner.os == 'macOS'
-        run: brew install ffmpeg pkg-config
+        run: |
+          bash installer/macos/ffmpeg.sh
+          echo "PKG_CONFIG_LIBDIR=$PWD/.deps/ffmpeg-mac/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_ARGN=--static" >> "$GITHUB_ENV"
 
       - name: Build (Windows)
         if: runner.os == 'Windows'
@@ -48,7 +74,7 @@ jobs:
       - name: Build (macOS/Linux)
         if: runner.os != 'Windows'
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DVLC360_SANITIZE_TESTS=ON
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DVLC360_SANITIZE_TESTS=ON -DPKG_CONFIG_ARGN="$PKG_CONFIG_ARGN"
           cmake --build build --config Release --parallel
 
       - name: Test projection and seam matching
@@ -59,7 +85,7 @@ jobs:
         shell: bash
         run: |
           file "${{ matrix.path }}"
-          nm -D --defined-only "${{ matrix.path }}" | grep ' vlc_entry__3_0_0f$'
+          nm -D --defined-only "${{ matrix.path }}" | grep ' vlc_entry__3_0_0ft64$'
           ldd "${{ matrix.path }}" | tee dependencies.txt
           if grep -q 'not found' dependencies.txt; then exit 1; fi
 
@@ -80,9 +106,30 @@ jobs:
           $exports = & $dumpbin /exports "${{ matrix.path }}"
           if ($LASTEXITCODE -or !($exports -match '\bvlc_entry__3_0_0f\b')) { throw 'Missing VLC 3 entry point' }
 
-      - name: Upload plugin artifact
+      - name: Package and test on Linux
+        if: runner.os == 'Linux'
+        run: |
+          bash installer/linux/package.sh "$VERSION"
+          bash tests/install-linux.sh
+
+      - name: Package and test on macOS
+        if: runner.os == 'macOS'
+        run: |
+          bash installer/macos/package.sh "$VERSION"
+          bash tests/install-macos.sh
+
+      - name: Package and test on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          ./tools/make-installer.ps1 -Version $env:VERSION
+          ./tests/install-windows.ps1
+          Copy-Item build/bin/Release/libvlc360_plugin.dll dist/
+
+      - name: Upload tested packages
         uses: actions/upload-artifact@v4
         with:
-          name: vlc360-plugin-${{ runner.os }}
-          path: ${{ matrix.path }}
+          name: vlc360-plugin-${{ matrix.artifact }}
+          path: dist/*
           if-no-files-found: error

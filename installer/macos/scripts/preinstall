@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+contents="/Applications/VLC.app/Contents"
+if [ "$3" != / ] || [ ! -x "$contents/MacOS/VLC" ] ||
+   ! /usr/bin/file -b "$contents/MacOS/VLC" | grep -q arm64 ||
+   ! /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$contents/Info.plist" | grep -q '^3\.'; then
+    echo "Install the Apple silicon version of VLC 3 in /Applications first." >&2
+    exit 1
+fi

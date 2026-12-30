@@ -5,7 +5,7 @@ recordings. It decodes both lenses, stitches to equirectangular NV12 on the
 GPU on Windows (or CPU fallback), and uses CPU stitching on macOS and Linux.
 VLC's built-in spherical renderer handles 360° navigation, seeking and audio.
 
-## Install on Windows
+## Install on Windows x64
 
 1. Download `vlc360-plugin-<version>-setup.exe` from GitHub Releases.
 2. Run it as Administrator.
@@ -14,6 +14,9 @@ VLC's built-in spherical renderer handles 360° navigation, seeking and audio.
 The installer places the plugin in `plugins\demux`, puts the FFmpeg runtime
 DLLs beside `vlc.exe`, and refreshes VLC's plugin cache.
 
+Quit VLC before running the installer again to upgrade. Remove **VLC 360 plugin**
+from Windows Settings under **Installed apps** to uninstall.
+
 From a source checkout, build and install the same way:
 
 ```powershell
@@ -21,39 +24,65 @@ From a source checkout, build and install the same way:
 .\tools\install.ps1    # run from an elevated PowerShell
 ```
 
-## Install on macOS or Linux
+## Install on macOS (Apple silicon)
 
-Download `libvlc360_plugin.dylib` for macOS or `libvlc360_plugin.so` for Linux
-from [GitHub Releases](https://github.com/binbuf/vlc-360-plugin/releases).
-Use a build matching your VLC architecture and system FFmpeg libraries.
-Copy the plugin into VLC's `plugins/demux` directory and restart VLC.
-If the architecture or library versions differ, build locally.
+1. Install VLC 3 for Apple silicon at `/Applications/VLC.app` and quit VLC.
+2. Download the `-macos-arm64.pkg` from [Releases](https://github.com/binbuf/vlc-360-plugin/releases/latest).
+   The package is unsigned and unnotarized. Check the download against
+   `SHA256SUMS` with `shasum -a 256`. If macOS blocks the installer, use
+   **System Settings → Privacy & Security → Open Anyway** only if you trust it.
+3. Run the package. Launch **VLC 360** from Applications, then use **File →
+   Open File** to open your recording. The regular VLC icon starts plain VLC.
 
-### Build from source
+The launcher supplies the plugin to the original VLC process. The plugin
+includes FFmpeg. Quit VLC and run a newer package to upgrade. Drag **VLC 360**
+to the Trash to uninstall. Leave **VLC** in place.
 
-Requires CMake 3.20+, a C++20 compiler, `pkg-config`, and FFmpeg development
-libraries (`libavcodec`, `libavformat`, `libavutil`).
+## Install on Linux
 
-Ubuntu/Debian:
+For native VLC 3 on **Ubuntu 24.04, Ubuntu 26.04 or Debian 13** (amd64),
+download the matching `.deb` from [Releases](https://github.com/binbuf/vlc-360-plugin/releases/latest).
+Quit VLC and install or upgrade using the downloaded filename, for example
 
 ```bash
-sudo apt-get install build-essential cmake pkg-config \
-  libavcodec-dev libavformat-dev libavutil-dev
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel
+sudo apt install ./vlc360-plugin_0.2.1_ubuntu24.04_amd64.deb
 ```
 
-macOS (Homebrew):
+APT resolves VLC and FFmpeg dependencies. Restart VLC to pick up the plugin.
+Use `sudo apt remove vlc360-plugin` to uninstall.
+
+### Other Linux distributions
+
+The `-linux.tar.gz` archive builds against your local libraries. It requires
+native VLC 3, a C++20 compiler, CMake 3.20+, pkg-config, FFmpeg 5.1+ development
+files (avcodec, avformat, avutil) and the VLC 3 plugin development files
+(`vlc-plugin.pc`). Snap and Flatpak VLC are unsupported. Extract the archive, enter its
+directory and run `./install-linux.sh` as your normal user.
+
+Set `VLC_PLUGIN_DIR` to VLC's absolute plugins directory if discovery fails.
+Rerun the script to update or use `./install-linux.sh uninstall` to remove it.
+
+### Build from a source checkout
+
+On Ubuntu or Debian, install dependencies and run the Linux installer.
+
+```bash
+sudo apt-get install build-essential cmake pkg-config vlc libvlccore-dev \
+  libavcodec-dev libavformat-dev libavutil-dev
+./install-linux.sh
+```
+
+On macOS with Homebrew
 
 ```bash
 brew install cmake pkg-config ffmpeg
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
+VLC_PLUGIN_PATH="$PWD/build/bin" /Applications/VLC.app/Contents/MacOS/VLC
 ```
 
-The plugin is written to `build/bin/libvlc360_plugin.so` on Linux or
-`build/bin/libvlc360_plugin.dylib` on macOS. Copy it into VLC's
-`plugins/demux` directory.
+The same launch command works with the standalone release `.dylib` placed in
+`build/bin`. The standalone Linux `.so` targets Ubuntu 24.04 amd64.
 
 ## Dev run (without installing)
 
@@ -130,9 +159,9 @@ rejected so VLC can fall back to its MP4 demuxer.
 
 ## Limitations
 
-- Windows x64, Linux and macOS with VLC 3.x. Windows x64 is playback-tested
-  with VLC 3.0.24; macOS and Linux are build-checked in CI and use software
-  HEVC decoding and CPU stitching.
+- CI exercises the installed demuxer in VLC 3 on all platforms. Full camera
+  playback has been tested on Windows x64 with VLC 3.0.24. macOS and Linux
+  use software HEVC decoding and CPU stitching.
 - GPU stitching still reads back NV12 to CPU for VLC's raw video ES; VLC 3.x
   has no GPU filter API for demuxers.
 - On Windows, seam analysis downloads both hardware frames for CPU luma and
@@ -140,15 +169,15 @@ rejected so VLC can fall back to its MP4 demuxer.
   Nearby objects can still appear doubled or blurred at the join.
 - GoPro ambisonic PCM is ignored; stereo AAC is passed through.
 - On Windows, requires the FFmpeg shared runtime (`avcodec-63`, `avformat-63`,
-  `avutil-61`, `swresample-7`, `swscale-10`), fetched at build time. macOS and
-  Linux link against system FFmpeg libraries.
+  `avutil-61`, `swresample-7`, `swscale-10`), fetched at build time. Linux
+  packages and local Homebrew builds link against system FFmpeg libraries.
 
 ## Release automation
 
-Pushes to `main` and pull requests run the Windows, Linux and macOS builds,
-projection tests and VLC entry point checks. Pushing a version tag like
-`v0.2.0` runs the same checks before publishing the Windows installer and
-the Linux and macOS plugins to GitHub Releases.
+Pushes to `main` and pull requests run builds, projection tests, VLC entry
+point checks and package installation tests. Pushing a version tag like
+`v0.2.1` repeats the checks and publishes the tested packages, standalone
+Unix plugins, source archives and SHA-256 sums.
 
 Build/design details are in `docs/design/architecture.md` and
 `docs/design/adr/`.
