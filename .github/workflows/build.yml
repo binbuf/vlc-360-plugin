@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -50,12 +54,35 @@ jobs:
       - name: Test projection and seam matching
         run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
 
-      - name: Verify output
+      - name: Verify plugin and VLC 3 entry point (Linux)
+        if: runner.os == 'Linux'
         shell: bash
-        run: test -f "${{ matrix.path }}"
+        run: |
+          file "${{ matrix.path }}"
+          nm -D --defined-only "${{ matrix.path }}" | grep ' vlc_entry__3_0_0f$'
+          ldd "${{ matrix.path }}" | tee dependencies.txt
+          if grep -q 'not found' dependencies.txt; then exit 1; fi
+
+      - name: Verify plugin and VLC 3 entry point (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          file "${{ matrix.path }}"
+          nm -gU "${{ matrix.path }}" | grep ' _vlc_entry__3_0_0f$'
+          otool -L "${{ matrix.path }}"
+
+      - name: Verify plugin and VLC 3 entry point (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -products * -find 'VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+          $exports = & $dumpbin /exports "${{ matrix.path }}"
+          if ($LASTEXITCODE -or !($exports -match '\bvlc_entry__3_0_0f\b')) { throw 'Missing VLC 3 entry point' }
 
       - name: Upload plugin artifact
         uses: actions/upload-artifact@v4
         with:
           name: vlc360-plugin-${{ runner.os }}
           path: ${{ matrix.path }}
+          if-no-files-found: error

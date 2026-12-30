@@ -171,11 +171,14 @@ On the development machine (Ryzen 9 7900X3D, RTX 4080, VLC 3.0.24) with
   selected directory, and refreshes the VLC plugin cache.
 - `tools/make-installer.ps1` compiles the installer to
   `dist\\vlc360-plugin-<version>-setup.exe`.
-- `.github/workflows/release.yml` runs on `v*` tag pushes: it fetches
-  FFmpeg, builds the Windows plugin, compiles the installer with Inno Setup and
-  attaches it to the GitHub Release.
-- `.github/workflows/build.yml` builds the plugin and runs synthetic CTest
-  checks on Windows, Linux and macOS. Linux and macOS run the projection
+- On a `v*` tag push, `.github/workflows/release.yml` calls the reusable
+  build workflow at the tagged commit. Publication requires all three jobs
+  to pass. Inno Setup packages the tested Windows DLL with the pinned FFmpeg
+  runtime. GitHub Releases receives the installer and the Linux and macOS
+  plugins, which link against system FFmpeg libraries.
+- `.github/workflows/build.yml` builds the plugin, checks the exported VLC 3
+  entry point and runs synthetic CTest checks on Windows, Linux and macOS.
+  Linux and macOS run the projection
   tests with address and undefined behavior sanitizers. The tests require
   no media or VLC process.
 

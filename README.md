@@ -5,7 +5,7 @@ recordings. It decodes both lenses, stitches to equirectangular NV12 on the
 GPU on Windows (or CPU fallback), and uses CPU stitching on macOS and Linux.
 VLC's built-in spherical renderer handles 360° navigation, seeking and audio.
 
-## Install (release installer)
+## Install on Windows
 
 1. Download `vlc360-plugin-<version>-setup.exe` from GitHub Releases.
 2. Run it as Administrator.
@@ -21,7 +21,15 @@ From a source checkout, build and install the same way:
 .\tools\install.ps1    # run from an elevated PowerShell
 ```
 
-## Build from source (macOS / Linux)
+## Install on macOS or Linux
+
+Download `libvlc360_plugin.dylib` for macOS or `libvlc360_plugin.so` for Linux
+from [GitHub Releases](https://github.com/binbuf/vlc-360-plugin/releases).
+Use a build matching your VLC architecture and system FFmpeg libraries.
+Copy the plugin into VLC's `plugins/demux` directory and restart VLC.
+If the architecture or library versions differ, build locally.
+
+### Build from source
 
 Requires CMake 3.20+, a C++20 compiler, `pkg-config`, and FFmpeg development
 libraries (`libavcodec`, `libavformat`, `libavutil`).
@@ -137,10 +145,10 @@ rejected so VLC can fall back to its MP4 demuxer.
 
 ## Release automation
 
-Pushing a tag like `v0.1.0` runs `.github/workflows/release.yml`, which
-builds the Windows plugin, creates the Inno Setup installer and attaches it to
-the GitHub Release. `.github/workflows/build.yml` builds the plugin and runs
-projection tests on Windows, Linux and macOS for pushes and pull requests.
+Pushes to `main` and pull requests run the Windows, Linux and macOS builds,
+projection tests and VLC entry point checks. Pushing a version tag like
+`v0.2.0` runs the same checks before publishing the Windows installer and
+the Linux and macOS plugins to GitHub Releases.
 
 Build/design details are in `docs/design/architecture.md` and
 `docs/design/adr/`.
