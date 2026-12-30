@@ -13,10 +13,10 @@ interactive viewpoint control, zoom, seeking and audio.
   -> VLC input/access (file)
   -> insv360 demux module
        -> FFmpeg libavformat (MP4/MOV demux)
-       -> FFmpeg libavcodec HEVC decoders (D3D11VA, or software)
+       -> FFmpeg libavcodec HEVC decoders (D3D11VA on Windows, software elsewhere)
        -> frame pairing by PTS, camera metadata validation
        -> projection / calibration / seam / horizon
-       -> D3D11 GPU stitcher (or CPU fallback)
+       -> D3D11 GPU stitcher on Windows (or CPU fallback; CPU only on macOS/Linux)
        -> limited-range BT.709 NV12 equirectangular block_t
        -> stereo AAC packets passed through as a second ES
   -> VLC rawvideo decoder (pass-through) and AAC decoder
@@ -39,9 +39,10 @@ gesture handling apply without custom navigation code.
   smoothing, GoPro GPMF gravity parsing (ported from vr-theater-360).
 - `src/stitcher.h`: CPU sampling, seam profile extraction, X4 pose
   refinement, and multithreaded NV12 equirectangular stitching.
-- `src/gpu_stitch.{h,cpp}`: D3D11 HLSL port of the projection/seam math,
-  sampling hardware NV12 frames and downloading limited-range NV12 output.
-- `src/compat.h`: MSVC/VLC 3.0 header portability shims.
+- `src/gpu_stitch.{h,cpp}`: Windows D3D11 HLSL port of the projection/seam
+  math, sampling hardware NV12 frames and downloading limited-range NV12
+  output. Non-Windows builds compile a stub and always use CPU stitching.
+- `src/compat.h`: MSVC/VLC 3.0 header portability shims and POSIX includes.
 
 ## Input validation
 
@@ -120,7 +121,10 @@ On the development machine (Ryzen 9 7900X3D, RTX 4080, VLC 3.0.24) with
   the per-frame hardware download.
 - Older split Insta360 files, other camera models and DJI Osmo `.osv` are
   not integrated.
-- Only VLC 3.x on Windows x64 is built and tested.
+- Windows x64, Linux and macOS are supported with VLC 3.x. D3D11VA hardware
+  decoding and GPU stitching are Windows-only; macOS and Linux use software
+  HEVC decoding and CPU stitching. Only Windows x64 has been playback-tested;
+  macOS and Linux are build-checked in CI.
 
 ## Packaging and release
 
@@ -133,6 +137,8 @@ On the development machine (Ryzen 9 7900X3D, RTX 4080, VLC 3.0.24) with
 - `tools/make-installer.ps1` compiles the installer to
   `dist\\vlc360-plugin-<version>-setup.exe`.
 - `.github/workflows/release.yml` runs on `v*` tag pushes: it fetches
-  FFmpeg, builds the plugin, compiles the installer with Inno Setup and attaches
-  it to the GitHub Release.
+  FFmpeg, builds the Windows plugin, compiles the installer with Inno Setup and
+  attaches it to the GitHub Release.
+- `.github/workflows/build.yml` compile-checks the plugin on Windows, Linux
+  and macOS for pushes and pull requests.
 
